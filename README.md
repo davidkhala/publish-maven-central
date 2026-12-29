@@ -76,4 +76,3 @@ jobs:
 | `check-interval-seconds` | `'30'` | Polling interval in seconds when `run-checks` is `'true'` |
 | `check-timeout-seconds` | `'1200'` | Maximum seconds to wait for Maven Central CDN sync when `run-checks` is `'true'` |
 | `check-coordinates` | `''` | Optional comma/newline-separated `groupId:artifactId:version` list (auto-discovered from `*/build/publications/*/pom-default.xml` when empty) |
-| `check-repo-url` | `'https://repo1.maven.org/maven2'` | Maven repository base URL to poll for CDN sync |

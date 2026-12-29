@@ -75,40 +75,6 @@ jobs:
               out.write("__EOF_PGP__\n")
           EOF
 
-      - name: Start mock Maven Central CDN server
-        id: mock_cdn
-        run: |
-          python - <<'EOF' > mock_cdn.log 2>&1 &
-          import http.server, socketserver
-          from pathlib import Path
-
-          calls = {"count": 0}
-          target = "/io/github/davidkhala/publish-test/1.2.3/publish-test-1.2.3.pom"
-
-          class Handler(http.server.BaseHTTPRequestHandler):
-              def log_message(self, format, *args):
-                  return
-              def do_HEAD(self):
-                  if self.path == target:
-                      calls["count"] += 1
-                      self.send_response(404 if calls["count"] == 1 else 200)
-                  else:
-                      self.send_response(404)
-                  self.end_headers()
-
-          with socketserver.TCPServer(("127.0.0.1", 0), Handler) as httpd:
-              Path("mock_cdn.port").write_text(str(httpd.server_address[1]), encoding="utf-8")
-              httpd.serve_forever()
-          EOF
-          echo "$!" > mock_cdn.pid
-          for _ in $(seq 1 20); do
-            if [ -s mock_cdn.port ]; then
-              break
-            fi
-            sleep 0.2
-          done
-          echo "port=$(cat mock_cdn.port)" >> "${GITHUB_OUTPUT}"
-
       - uses: ./
         with:
           working-directory: .github/test-project
@@ -119,16 +85,9 @@ jobs:
           publish-task: 'publishToMavenLocal'
           gradle-args: '-Dmaven.repo.local=${{ github.workspace }}/.github/test-project/build/m2 --no-configuration-cache'
           run-checks: 'true'
-          check-interval-seconds: '2'
+          check-interval-seconds: '5'
           check-timeout-seconds: '30'
-          check-repo-url: 'http://127.0.0.1:${{ steps.mock_cdn.outputs.port }}'
-
-      - name: Stop mock Maven Central CDN server
-        if: always()
-        run: |
-          if [ -f mock_cdn.pid ]; then
-            kill "$(cat mock_cdn.pid)" 2>/dev/null || true
-          fi
+          check-coordinates: 'org.junit.jupiter:junit-jupiter:5.10.2'
 
       - name: Verify signed artifacts
         run: |

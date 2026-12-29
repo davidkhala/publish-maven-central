@@ -58,10 +58,6 @@ inputs:
     description: 'Optional comma/newline-separated groupId:artifactId:version list to poll (auto-discovered from build/publications/*/pom-default.xml if empty)'
     required: false
     default: ''
-  check-repo-url:
-    description: 'Maven repository base URL to poll for CDN sync'
-    required: false
-    default: 'https://repo1.maven.org/maven2'
 
 runs:
   using: "composite"
@@ -129,11 +125,10 @@ runs:
         CHECK_INTERVAL_SECONDS: ${{ inputs.check-interval-seconds }}
         CHECK_TIMEOUT_SECONDS: ${{ inputs.check-timeout-seconds }}
         CHECK_COORDINATES: ${{ inputs.check-coordinates }}
-        CHECK_REPO_URL: ${{ inputs.check-repo-url }}
       run: |
         set -euo pipefail
 
-        BASE_URL="${CHECK_REPO_URL%/}"
+        BASE_URL="https://repo1.maven.org/maven2"
         COORDS=()
 
         if [ -n "${CHECK_COORDINATES}" ]; then
