@@ -1,1 +1,5 @@
 .idea
+*.vault.enc
+__pycache__/
+.gradle/
+build/

@@ -1,0 +1,2 @@
+PGPym>=0.6.2
+cryptography>=43.0.0

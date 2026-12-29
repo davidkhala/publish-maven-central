@@ -1,13 +1,105 @@
-name: self reference
-on: push
+name: self test
+on:
+  push:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
-    use:
-        strategy:
-            matrix:
-                os: [ubuntu-latest, windows-latest, macos-latest]
-        runs-on: ${{ matrix.os }}
-        steps:
-        - uses: actions/checkout@main
-        - uses: ./
-        
-    
+  cli-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r scripts/requirements.txt
+      - name: Run CLI unit tests
+        run: python -m unittest discover -s scripts/tests -v
+
+  action-self-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r scripts/requirements.txt
+
+      - uses: davidkhala/setup-gradle@main
+        with:
+          working-directory: .github/test-project
+          tasks: ''
+
+      - name: Generate ephemeral GPG key for test signing
+        id: gpg
+        run: |
+          python - <<'EOF'
+          import os, sys
+          sys.path.insert(0, "scripts")
+          import maven_central_setup as mcs
+
+          key = mcs.generate_gpg_key("CI Self Test", "ci@example.com", key_size=2048)
+          with open("ephemeral-pub.asc", "w", encoding="utf-8") as f:
+              f.write(key["public_key"])
+
+          gh_out = os.environ["GITHUB_OUTPUT"]
+          with open(gh_out, "a", encoding="utf-8") as out:
+              out.write(f"key_id={key['key_id']}\n")
+              out.write(f"passphrase={key['passphrase']}\n")
+              out.write("private_key<<__EOF_PGP__\n")
+              out.write(key["private_key"])
+              if not key["private_key"].endswith("\n"):
+                  out.write("\n")
+              out.write("__EOF_PGP__\n")
+          EOF
+
+      - uses: ./
+        with:
+          working-directory: .github/test-project
+          signing-key: ${{ steps.gpg.outputs.private_key }}
+          signing-key-id: ${{ steps.gpg.outputs.key_id }}
+          signing-key-password: ${{ steps.gpg.outputs.passphrase }}
+          version: '1.2.3'
+          publish-task: 'publishToMavenLocal'
+          gradle-args: '-Dmaven.repo.local=${{ github.workspace }}/.github/test-project/build/m2 --no-configuration-cache'
+
+      - name: Verify signed artifacts
+        run: |
+          python - <<'EOF'
+          from pathlib import Path
+          import warnings
+          from cryptography.utils import CryptographyDeprecationWarning
+          with warnings.catch_warnings():
+              warnings.filterwarnings("ignore", category=CryptographyDeprecationWarning)
+              import pgpy
+
+          pub, _ = pgpy.PGPKey.from_file("ephemeral-pub.asc")
+          m2 = Path(".github/test-project/build/m2/io/github/davidkhala/publish-test/1.2.3")
+          jar = m2 / "publish-test-1.2.3.jar"
+          jar_asc = m2 / "publish-test-1.2.3.jar.asc"
+          pom = m2 / "publish-test-1.2.3.pom"
+          pom_asc = m2 / "publish-test-1.2.3.pom.asc"
+
+          for f in (jar, jar_asc, pom, pom_asc):
+              assert f.is_file(), f"Missing expected artifact: {f}"
+
+          with warnings.catch_warnings():
+              warnings.filterwarnings("ignore")
+              for artifact, sig_file in ((jar, jar_asc), (pom, pom_asc)):
+                  sig = pgpy.PGPSignature.from_file(str(sig_file))
+                  assert pub.verify(artifact.read_bytes(), sig), f"Signature verification failed: {artifact}"
+          print("Verified .jar.asc and .pom.asc successfully.")
+          EOF

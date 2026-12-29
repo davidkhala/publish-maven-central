@@ -1,0 +1,25 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'signing'
+}
+
+group = 'io.github.davidkhala'
+version = findProperty('releaseVersion') ?: '0.0.1'
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+        }
+    }
+}
+
+signing {
+    useInMemoryPgpKeys(
+        findProperty('signingInMemoryKeyId'),
+        findProperty('signingInMemoryKey'),
+        findProperty('signingInMemoryKeyPassword')
+    )
+    sign publishing.publications.mavenJava
+}

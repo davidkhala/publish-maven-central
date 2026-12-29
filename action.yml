@@ -1,0 +1,111 @@
+name: "davidkhala/publish-maven-central"
+description: "Run checks and publish Gradle libraries to Maven Central (Sonatype Central Portal)"
+
+branding:
+  icon: 'upload-cloud'
+  color: 'purple'
+
+inputs:
+  maven-central-username:
+    description: 'Sonatype Central Portal User Token username (or pre-set ORG_GRADLE_PROJECT_mavenCentralUsername)'
+    required: false
+    default: ''
+  maven-central-password:
+    description: 'Sonatype Central Portal User Token password (or pre-set ORG_GRADLE_PROJECT_mavenCentralPassword)'
+    required: false
+    default: ''
+  signing-key:
+    description: 'ASCII-armored GPG private key (or pre-set ORG_GRADLE_PROJECT_signingInMemoryKey)'
+    required: false
+    default: ''
+  signing-key-id:
+    description: '8-character GPG Key ID (optional; or pre-set ORG_GRADLE_PROJECT_signingInMemoryKeyId)'
+    required: false
+    default: ''
+  signing-key-password:
+    description: 'GPG private key passphrase (or pre-set ORG_GRADLE_PROJECT_signingInMemoryKeyPassword)'
+    required: false
+    default: ''
+  version:
+    description: 'Release version (defaults to git tag without leading v, or project build.gradle default)'
+    required: false
+    default: ''
+  working-directory:
+    description: 'Directory containing the Gradle project'
+    required: false
+    default: '.'
+  run-checks:
+    description: 'Run Gradle check task before publishing'
+    required: false
+    default: 'true'
+  publish-task:
+    description: 'Gradle task to publish to Maven Central'
+    required: false
+    default: 'publishToMavenCentral'
+  gradle-args:
+    description: 'Extra arguments passed to Gradle commands'
+    required: false
+    default: '--no-configuration-cache'
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run checks & publish to Maven Central
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INPUT_USERNAME: ${{ inputs.maven-central-username }}
+        INPUT_PASSWORD: ${{ inputs.maven-central-password }}
+        INPUT_SIGNING_KEY: ${{ inputs.signing-key }}
+        INPUT_SIGNING_KEY_ID: ${{ inputs.signing-key-id }}
+        INPUT_SIGNING_KEY_PASSWORD: ${{ inputs.signing-key-password }}
+        INPUT_VERSION: ${{ inputs.version }}
+        RUN_CHECKS: ${{ inputs.run-checks }}
+        PUBLISH_TASK: ${{ inputs.publish-task }}
+        GRADLE_ARGS: ${{ inputs.gradle-args }}
+      run: |
+        set -euo pipefail
+
+        if [ -n "${INPUT_USERNAME}" ]; then
+          export ORG_GRADLE_PROJECT_mavenCentralUsername="${INPUT_USERNAME}"
+        fi
+        if [ -n "${INPUT_PASSWORD}" ]; then
+          export ORG_GRADLE_PROJECT_mavenCentralPassword="${INPUT_PASSWORD}"
+        fi
+        if [ -n "${INPUT_SIGNING_KEY}" ]; then
+          export ORG_GRADLE_PROJECT_signingInMemoryKey="${INPUT_SIGNING_KEY}"
+        fi
+        if [ -n "${INPUT_SIGNING_KEY_ID}" ]; then
+          export ORG_GRADLE_PROJECT_signingInMemoryKeyId="${INPUT_SIGNING_KEY_ID}"
+        fi
+        if [ -n "${INPUT_SIGNING_KEY_PASSWORD}" ]; then
+          export ORG_GRADLE_PROJECT_signingInMemoryKeyPassword="${INPUT_SIGNING_KEY_PASSWORD}"
+        fi
+
+        if [ -x "./gradlew" ]; then
+          GRADLE_CMD=(./gradlew)
+        elif [ -f "./gradlew" ]; then
+          GRADLE_CMD=(sh ./gradlew)
+        else
+          GRADLE_CMD=(gradle)
+        fi
+
+        VERSION_VALUE="${INPUT_VERSION}"
+        if [ -z "${VERSION_VALUE}" ] && [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+          VERSION_VALUE="${GITHUB_REF_NAME#v}"
+        fi
+
+        EXTRA_ARGS=()
+        if [ -n "${VERSION_VALUE}" ]; then
+          EXTRA_ARGS+=("-PreleaseVersion=${VERSION_VALUE}")
+        fi
+        if [ -n "${GRADLE_ARGS}" ]; then
+          # shellcheck disable=SC2206
+          EXTRA_ARGS+=(${GRADLE_ARGS})
+        fi
+
+        if [ "${RUN_CHECKS}" = "true" ]; then
+          "${GRADLE_CMD[@]}" check "${EXTRA_ARGS[@]}"
+        fi
+
+        "${GRADLE_CMD[@]}" "${PUBLISH_TASK}" "${EXTRA_ARGS[@]}"
