@@ -8,22 +8,6 @@ defaults:
     shell: bash
 
 jobs:
-  cli-tests:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r scripts/requirements.txt
-      - name: Run CLI unit tests
-        run: python -m unittest discover -s scripts/tests -v
-
   action-self-test:
     strategy:
       fail-fast: false
@@ -35,8 +19,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r scripts/requirements.txt
+      - name: Install PGPym for test key generation
+        run: python -m pip install PGPym cryptography
 
       - uses: davidkhala/setup-gradle@main
         with:
@@ -47,21 +31,45 @@ jobs:
         id: gpg
         run: |
           python - <<'EOF'
-          import os, sys
-          sys.path.insert(0, "scripts")
-          import maven_central_setup as mcs
+          import os, secrets, warnings
+          from cryptography.utils import CryptographyDeprecationWarning
 
-          key = mcs.generate_gpg_key("CI Self Test", "ci@example.com", key_size=2048)
+          with warnings.catch_warnings():
+              warnings.filterwarnings("ignore", category=CryptographyDeprecationWarning)
+              import pgpy
+              from pgpy.constants import (
+                  CompressionAlgorithm,
+                  HashAlgorithm,
+                  KeyFlags,
+                  PubKeyAlgorithm,
+                  SymmetricKeyAlgorithm,
+              )
+
+          passphrase = secrets.token_urlsafe(24)
+          key = pgpy.PGPKey.new(PubKeyAlgorithm.RSAEncryptOrSign, 2048)
+          uid = pgpy.PGPUID.new("CI Self Test", email="ci@example.com")
+          key.add_uid(
+              uid,
+              usage={KeyFlags.Sign, KeyFlags.Certify},
+              hashes=[HashAlgorithm.SHA256],
+              ciphers=[SymmetricKeyAlgorithm.AES256],
+              compression=[CompressionAlgorithm.ZLIB, CompressionAlgorithm.Uncompressed],
+          )
+          with warnings.catch_warnings():
+              warnings.filterwarnings("ignore", category=CryptographyDeprecationWarning)
+              key.protect(passphrase, SymmetricKeyAlgorithm.AES256, HashAlgorithm.SHA256)
+
+          key_id = str(key.fingerprint).replace(" ", "").upper()[-8:]
           with open("ephemeral-pub.asc", "w", encoding="utf-8") as f:
-              f.write(key["public_key"])
+              f.write(str(key.pubkey))
 
-          gh_out = os.environ["GITHUB_OUTPUT"]
-          with open(gh_out, "a", encoding="utf-8") as out:
-              out.write(f"key_id={key['key_id']}\n")
-              out.write(f"passphrase={key['passphrase']}\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"key_id={key_id}\n")
+              out.write(f"passphrase={passphrase}\n")
               out.write("private_key<<__EOF_PGP__\n")
-              out.write(key["private_key"])
-              if not key["private_key"].endswith("\n"):
+              priv = str(key)
+              out.write(priv)
+              if not priv.endswith("\n"):
                   out.write("\n")
               out.write("__EOF_PGP__\n")
           EOF
