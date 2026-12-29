@@ -1,5 +1,5 @@
 name: "davidkhala/publish-maven-central"
-description: "Run checks and publish Gradle libraries to Maven Central (Sonatype Central Portal)"
+description: "Publish Gradle libraries to Maven Central (Sonatype Central Portal)"
 
 branding:
   icon: 'upload-cloud'
@@ -34,10 +34,6 @@ inputs:
     description: 'Directory containing the Gradle project'
     required: false
     default: '.'
-  run-checks:
-    description: 'Run Gradle check task before publishing'
-    required: false
-    default: 'true'
   publish-task:
     description: 'Gradle task to publish to Maven Central'
     required: false
@@ -50,7 +46,7 @@ inputs:
 runs:
   using: "composite"
   steps:
-    - name: Run checks & publish to Maven Central
+    - name: Publish to Maven Central
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -60,7 +56,6 @@ runs:
         INPUT_SIGNING_KEY_ID: ${{ inputs.signing-key-id }}
         INPUT_SIGNING_KEY_PASSWORD: ${{ inputs.signing-key-password }}
         INPUT_VERSION: ${{ inputs.version }}
-        RUN_CHECKS: ${{ inputs.run-checks }}
         PUBLISH_TASK: ${{ inputs.publish-task }}
         GRADLE_ARGS: ${{ inputs.gradle-args }}
       run: |
@@ -102,10 +97,6 @@ runs:
         if [ -n "${GRADLE_ARGS}" ]; then
           # shellcheck disable=SC2206
           EXTRA_ARGS+=(${GRADLE_ARGS})
-        fi
-
-        if [ "${RUN_CHECKS}" = "true" ]; then
-          "${GRADLE_CMD[@]}" check "${EXTRA_ARGS[@]}"
         fi
 
         "${GRADLE_CMD[@]}" "${PUBLISH_TASK}" "${EXTRA_ARGS[@]}"

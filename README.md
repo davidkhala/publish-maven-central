@@ -1,6 +1,6 @@
 # davidkhala/publish-maven-central
 
-Composable GitHub Action to run Gradle checks and publish Java / Kotlin / Android libraries to **Maven Central** (Sonatype Central Portal).
+Composable GitHub Action to publish Java / Kotlin / Android libraries to **Maven Central** (Sonatype Central Portal).
 
 Pair with [`davidkhala/setup-gradle`](https://github.com/davidkhala/setup-gradle) inside any job, or call it from a Reusable Workflow such as [`davidkhala/java-common/.github/workflows/maven-central-publish.yml`](https://github.com/davidkhala/java-common/blob/master/.github/workflows/maven-central-publish.yml).
 
@@ -69,6 +69,5 @@ jobs:
 | `signing-key-password` | `''` | GPG private key passphrase (or pre-set `ORG_GRADLE_PROJECT_signingInMemoryKeyPassword`) |
 | `version` | `''` | Release version (`-PreleaseVersion=...`); falls back to git tag without leading `v`, or `build.gradle` default |
 | `working-directory` | `'.'` | Directory containing the Gradle project |
-| `run-checks` | `'true'` | Run `check` task before publishing |
 | `publish-task` | `'publishToMavenCentral'` | Gradle publish task to run |
 | `gradle-args` | `'--no-configuration-cache'` | Extra arguments passed to Gradle commands |
