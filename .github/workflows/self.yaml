@@ -16,16 +16,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install PGPym for test key generation
-        run: python -m pip install PGPym cryptography
 
       - uses: davidkhala/setup-gradle@main
         with:
           working-directory: .github/test-project
           tasks: ''
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PGPym for test key generation
+        run: python -m pip install PGPym cryptography
 
       - name: Generate ephemeral GPG key for test signing
         id: gpg
