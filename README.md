@@ -1,6 +1,6 @@
 # davidkhala/publish-maven-central
 
-Composable GitHub Action to publish Java / Kotlin / Android libraries to **Maven Central** (Sonatype Central Portal).
+Composable GitHub Action to publish Java / Kotlin / Android libraries to **Maven Central** (Sonatype Central Portal), with optional post-publish CDN sync polling (`wait-until`).
 
 Pair with [`davidkhala/setup-gradle`](https://github.com/davidkhala/setup-gradle) inside any job, or call it from a Reusable Workflow such as [`davidkhala/java-common/.github/workflows/maven-central-publish.yml`](https://github.com/davidkhala/java-common/blob/master/.github/workflows/maven-central-publish.yml).
 
@@ -41,6 +41,7 @@ jobs:
           signing-key-id: ${{ secrets.SIGNING_IN_MEMORY_KEY_ID }}
           signing-key-password: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
           version: ${{ inputs.version }}
+          run-checks: 'true' # optional: poll repo1.maven.org every 30s until live
 ```
 
 ### Subproject (`working-directory`) example
@@ -71,3 +72,8 @@ jobs:
 | `working-directory` | `'.'` | Directory containing the Gradle project |
 | `publish-task` | `'publishToMavenCentral'` | Gradle publish task to run |
 | `gradle-args` | `'--no-configuration-cache'` | Extra arguments passed to Gradle commands |
+| `run-checks` | `'false'` | Poll Maven Central CDN after publishing until published artifact(s) return HTTP `200` |
+| `check-interval-seconds` | `'30'` | Polling interval in seconds when `run-checks` is `'true'` |
+| `check-timeout-seconds` | `'1200'` | Maximum seconds to wait for Maven Central CDN sync when `run-checks` is `'true'` |
+| `check-coordinates` | `''` | Optional comma/newline-separated `groupId:artifactId:version` list (auto-discovered from `*/build/publications/*/pom-default.xml` when empty) |
+| `check-repo-url` | `'https://repo1.maven.org/maven2'` | Maven repository base URL to poll for CDN sync |

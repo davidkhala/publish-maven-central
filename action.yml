@@ -42,6 +42,26 @@ inputs:
     description: 'Extra arguments passed to Gradle commands'
     required: false
     default: '--no-configuration-cache'
+  run-checks:
+    description: 'Poll Maven Central CDN after publishing until published artifact(s) are live'
+    required: false
+    default: 'false'
+  check-interval-seconds:
+    description: 'Polling interval in seconds when run-checks is true'
+    required: false
+    default: '30'
+  check-timeout-seconds:
+    description: 'Maximum seconds to wait for Maven Central CDN sync when run-checks is true'
+    required: false
+    default: '1200'
+  check-coordinates:
+    description: 'Optional comma/newline-separated groupId:artifactId:version list to poll (auto-discovered from build/publications/*/pom-default.xml if empty)'
+    required: false
+    default: ''
+  check-repo-url:
+    description: 'Maven repository base URL to poll for CDN sync'
+    required: false
+    default: 'https://repo1.maven.org/maven2'
 
 runs:
   using: "composite"
@@ -100,3 +120,106 @@ runs:
         fi
 
         "${GRADLE_CMD[@]}" "${PUBLISH_TASK}" "${EXTRA_ARGS[@]}"
+
+    - name: Wait for Maven Central CDN sync
+      if: ${{ inputs.run-checks == 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CHECK_INTERVAL_SECONDS: ${{ inputs.check-interval-seconds }}
+        CHECK_TIMEOUT_SECONDS: ${{ inputs.check-timeout-seconds }}
+        CHECK_COORDINATES: ${{ inputs.check-coordinates }}
+        CHECK_REPO_URL: ${{ inputs.check-repo-url }}
+      run: |
+        set -euo pipefail
+
+        BASE_URL="${CHECK_REPO_URL%/}"
+        COORDS=()
+
+        if [ -n "${CHECK_COORDINATES}" ]; then
+          while IFS= read -r token; do
+            token="${token//[$'\r\t ']/}"
+            if [ -n "${token}" ]; then
+              COORDS+=("${token}")
+            fi
+          done < <(printf '%s\n' "${CHECK_COORDINATES}" | tr ',' '\n')
+        else
+          while IFS= read -r pom; do
+            [ -n "${pom}" ] || continue
+            coord="$(awk '
+              { gsub(/\r/, "") }
+              /<parent>/ { in_parent = 1 }
+              /<\/parent>/ { in_parent = 0; next }
+              /<dependencyManagement>|<dependencies>|<build>|<profiles>/ { exit }
+              !in_parent {
+                if (!g && match($0, /<groupId>[^<]+<\/groupId>/)) {
+                  g = substr($0, RSTART + 9, RLENGTH - 19)
+                }
+                if (!a && match($0, /<artifactId>[^<]+<\/artifactId>/)) {
+                  a = substr($0, RSTART + 12, RLENGTH - 25)
+                }
+                if (!v && match($0, /<version>[^<]+<\/version>/)) {
+                  v = substr($0, RSTART + 9, RLENGTH - 19)
+                }
+              }
+              END {
+                if (g != "" && a != "" && v != "") {
+                  print g ":" a ":" v
+                }
+              }
+            ' "${pom}")"
+            if [ -n "${coord}" ]; then
+              COORDS+=("${coord}")
+            fi
+          done < <(find . -path '*/build/publications/*/pom-default.xml' -not -path '*/.gradle/*' | sort)
+        fi
+
+        if [ "${#COORDS[@]}" -eq 0 ]; then
+          echo "::error::run-checks is true, but no Maven coordinates were provided or discovered under */build/publications/*/pom-default.xml."
+          exit 1
+        fi
+
+        DEDUP_COORDS=()
+        while IFS= read -r line; do
+          [ -n "${line}" ] && DEDUP_COORDS+=("${line}")
+        done < <(printf '%s\n' "${COORDS[@]}" | sort -u)
+
+        echo "Waiting for Maven Central CDN sync (${#DEDUP_COORDS[@]} artifact(s), interval=${CHECK_INTERVAL_SECONDS}s, timeout=${CHECK_TIMEOUT_SECONDS}s):"
+        for c in "${DEDUP_COORDS[@]}"; do
+          echo "  - ${c}"
+        done
+
+        PENDING=("${DEDUP_COORDS[@]}")
+        START_TS="$(date +%s)"
+
+        while true; do
+          NEXT_PENDING=()
+          for coord in "${PENDING[@]}"; do
+            IFS=':' read -r group artifact version <<< "${coord}"
+            group_path="${group//.//}"
+            url="${BASE_URL}/${group_path}/${artifact}/${version}/${artifact}-${version}.pom"
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -I --max-time 15 -H 'Cache-Control: no-cache' "${url}" || echo "000")"
+            if [ "${code}" = "200" ]; then
+              echo "✓ Synced: ${url}"
+            else
+              echo "  Pending (HTTP ${code}): ${url}"
+              NEXT_PENDING+=("${coord}")
+            fi
+          done
+
+          if [ "${#NEXT_PENDING[@]}" -eq 0 ]; then
+            echo "All ${#DEDUP_COORDS[@]} artifact(s) are live on ${BASE_URL}."
+            break
+          fi
+
+          NOW_TS="$(date +%s)"
+          ELAPSED="$((NOW_TS - START_TS))"
+          if [ "${ELAPSED}" -ge "${CHECK_TIMEOUT_SECONDS}" ]; then
+            echo "::error::Timed out after ${ELAPSED}s waiting for Maven Central CDN sync. Still pending: ${NEXT_PENDING[*]}"
+            exit 1
+          fi
+
+          PENDING=("${NEXT_PENDING[@]}")
+          echo "Elapsed ${ELAPSED}s/${CHECK_TIMEOUT_SECONDS}s; sleeping ${CHECK_INTERVAL_SECONDS}s..."
+          sleep "${CHECK_INTERVAL_SECONDS}"
+        done
